@@ -2,19 +2,19 @@
 #Requires -PSEdition Core
 <#
 .SYNOPSIS
-    DefenderManager - Interactive CLI tool to disable/restore Windows Defender.
+    DisableDefenderW11 - Interactive CLI tool to disable/restore Windows Defender.
 .DESCRIPTION
     Checkbox-driven TUI built on Spectre.Console. Select what to disable,
     press Enter, done. Includes Safe Mode flow for service Start values
     (the only method that works on 24H2/26H2 while Defender is running).
 
     USAGE:
-      .\DefenderManager.ps1                  Interactive checkbox UI
-      .\DefenderManager.ps1 status           Show current Defender state
-      .\DefenderManager.ps1 disable          Force-disable (no UI)
-      .\DefenderManager.ps1 restore          Force-restore (no UI)
-      .\DefenderManager.ps1 safe-mode        Arm safe boot + instructions
-      .\DefenderManager.ps1 uninstall-safe   Clear safe boot flag
+      .\DisableDefenderW11.ps1                  Interactive checkbox UI
+      .\DisableDefenderW11.ps1 status           Show current Defender state
+      .\DisableDefenderW11.ps1 disable          Force-disable (no UI)
+      .\DisableDefenderW11.ps1 restore          Force-restore (no UI)
+      .\DisableDefenderW11.ps1 safe-mode        Arm safe boot + instructions
+      .\DisableDefenderW11.ps1 uninstall-safe   Clear safe boot flag
 
     REQUIRES: PowerShell 7.2+, Windows 10/11, admin elevation.
     DEPENDENCY: Spectre.Console 0.57.2 + Spectre.Console.Ansi (auto-downloaded from NuGet).
@@ -90,7 +90,7 @@ function Import-SpectreConsole {
 # ============================================================
 #  CONSTANTS / CONFIG
 # ============================================================
-$script:DataDir    = Join-Path $env:LOCALAPPDATA 'DefenderManager'
+$script:DataDir    = Join-Path $env:LOCALAPPDATA 'DisableDefenderW11'
 $script:LogFile    = Join-Path $script:DataDir 'manager.log'
 $script:StateJson  = Join-Path $script:DataDir 'state.json'
 $script:SafeReg    = Join-Path $script:DataDir 'disable-defender-safe.reg'
@@ -344,7 +344,17 @@ function Invoke-DisableTasks {
         try {
             Disable-ScheduledTask -TaskPath $tp -TaskName $tn -ErrorAction Stop | Out-Null
             Write-Log "Task disabled: $tn"
-        } catch { Write-Log "  FAILED $tn : $($_.Exception.Message)" 'WARN' }
+        } catch {
+            # Fall back to schtasks - the cmdlet can fail with
+            # "The system cannot find the file specified" on Task Scheduler hiccups.
+            # $tp is the full task path INCLUDING the task name.
+            $out = & schtasks.exe /Change /TN $tp /DISABLE 2>&1
+            if ($LASTEXITCODE -eq 0) {
+                Write-Log "Task disabled (schtasks): $tn"
+            } else {
+                Write-Log "  FAILED $tn : $($_.Exception.Message) | schtasks: $out" 'WARN'
+            }
+        }
     }
 }
 
@@ -408,9 +418,18 @@ function Invoke-RestoreServices {
 
 function Invoke-DisableEngine {
     Write-Log '=== Killing engine processes ==='
-    Get-Process -Name 'MsMpEng','NisSrv','MpDefenderCoreService','SecurityHealthSvc','SecurityHealthSystray' -ErrorAction SilentlyContinue | ForEach-Object {
-        try { Stop-Process -Id $_.Id -Force -ErrorAction Stop; Write-Log "Killed $($_.ProcessName) ($($_.Id))" }
-        catch { Write-Log "  $($_.ProcessName): $($_.Exception.Message)" 'WARN' }
+    $names = @('MsMpEng','NisSrv','MpDefenderCoreService','SecurityHealthSvc','SecurityHealthSystray')
+    foreach ($n in $names) {
+        $procs = @(Get-Process -Name $n -ErrorAction SilentlyContinue)
+        foreach ($p in $procs) {
+            if ($null -eq $p) { continue }   # StrictMode: skip null pipeline entries
+            try {
+                Stop-Process -Id $p.Id -Force -ErrorAction Stop
+                Write-Log "Killed $($p.ProcessName) ($($p.Id))"
+            } catch {
+                Write-Log "  $($p.ProcessName): $($_.Exception.Message)" 'WARN'
+            }
+        }
     }
 }
 
@@ -457,7 +476,7 @@ function Invoke-ArmSafeMode {
     Write-Host ''
     Write-Host '  Safe Mode is now ARMED.' -ForegroundColor Yellow
     Write-Host '  1. Reboot -> boots into Safe Mode' -ForegroundColor Gray
-    Write-Host "  2. Run:  C:\Users\$env:USERNAME\DefenderDisable\DefenderManager.ps1 safe-mode-apply" -ForegroundColor Gray
+    Write-Host "  2. Run:  C:\Users\$env:USERNAME\DefenderDisable\DisableDefenderW11.ps1 safe-mode-apply" -ForegroundColor Gray
     Write-Host '  3. Reboots back to normal' -ForegroundColor Gray
     Write-Host ''
 }
@@ -663,7 +682,7 @@ function Show-ConfirmDisable {
 # ============================================================
 #  MAIN EXECUTION
 # ============================================================
-function Invoke-DefenderManager {
+function Invoke-DisableDefenderW11 {
     param(
         [Parameter(Position = 0)]
         [string]$Command = 'interactive'
@@ -804,9 +823,9 @@ function Invoke-DefenderManager {
                 Write-Host '  Service Start values are protected by the' -ForegroundColor Gray
                 Write-Host '  running Defender services. To disable them:' -ForegroundColor Gray
                 Write-Host ''
-                Write-Host '    1. Run:  .\DefenderManager.ps1 safe-mode' -ForegroundColor White
+                Write-Host '    1. Run:  .\DisableDefenderW11.ps1 safe-mode' -ForegroundColor White
                 Write-Host '    2. Reboot into Safe Mode' -ForegroundColor White
-                Write-Host '    3. Run:  .\DefenderManager.ps1 safe-mode-apply' -ForegroundColor White
+                Write-Host '    3. Run:  .\DisableDefenderW11.ps1 safe-mode-apply' -ForegroundColor White
                 Write-Host ''
                 Write-Host '  Or run the .reg file manually in Safe Mode.' -ForegroundColor Gray
                 Write-Host ''
@@ -823,7 +842,7 @@ function Invoke-DefenderManager {
 $script:Command = if ($args.Count -gt 0) { $args[0] } else { 'interactive' }
 
 try {
-    Invoke-DefenderManager -Command $script:Command
+    Invoke-DisableDefenderW11 -Command $script:Command
 } catch {
     Write-Log "FATAL: $($_.Exception.Message)`n$($_.ScriptStackTrace)" 'ERROR'
     if (-not (Test-Admin)) {

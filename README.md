@@ -1,6 +1,6 @@
-# DefenderManager
+# DisableDefenderW11
 
-**An interactive PowerShell CLI that permanently disables (and restores) Microsoft Defender on Windows 10/11 — including 24H2/26H2 where tamper protection and running services fight back.**
+**An interactive PowerShell CLI that permanently disables (and restores) Microsoft Defender on Windows 11 (and Windows 10) — including 24H2/26H2 where tamper protection and running services fight back.**
 
 Built on [Spectre.Console](https://spectreconsole.net) with a checkbox-driven TUI: pick what to disable, press Enter, done.
 
@@ -36,7 +36,7 @@ On Windows 11 24H2/26H2, Defender protects itself from the inside:
 | Service `Start` values are write-locked (even with ownership) | **Safe Mode pass** — running Defender services veto writes to their own keys; `bcdedit /set {current} safeboot minimal` + `disable-defender-safe.reg` sets `Start=4` for 9 services/drivers |
 | Security Center nags + tray icon | 10 silencing policies (hide banners, hide tray, lock Security app pages) |
 
-Everything is **reversible**: originals are saved to JSON and `Restore-WindowsDefender.ps1` puts it all back.
+Everything is **reversible**: originals are saved to JSON and `Restore-Defender.ps1` puts it all back.
 
 ## Requirements
 
@@ -49,15 +49,15 @@ Everything is **reversible**: originals are saved to JSON and `Restore-WindowsDe
 
 ```powershell
 # Interactive checkbox UI (elevates itself)
-pwsh -NoProfile -File .\DefenderManager.ps1
+pwsh -NoProfile -File .\DisableDefenderW11.ps1
 
 # Subcommands
-pwsh -NoProfile -File .\DefenderManager.ps1 status          # current state (no elevation needed)
-pwsh -NoProfile -File .\DefenderManager.ps1 disable         # force-disable, no UI
-pwsh -NoProfile -File .\DefenderManager.ps1 restore         # force-restore, no UI
-pwsh -NoProfile -File .\DefenderManager.ps1 safe-mode       # arm safe boot + instructions
-pwsh -NoProfile -File .\DefenderManager.ps1 uninstall-safe  # clear the safe boot flag
-pwsh -NoProfile -File .\DefenderManager.ps1 uitest          # preview the UI without applying
+pwsh -NoProfile -File .\DisableDefenderW11.ps1 status          # current state (no elevation needed)
+pwsh -NoProfile -File .\DisableDefenderW11.ps1 disable         # force-disable, no UI
+pwsh -NoProfile -File .\DisableDefenderW11.ps1 restore         # force-restore, no UI
+pwsh -NoProfile -File .\DisableDefenderW11.ps1 safe-mode       # arm safe boot + instructions
+pwsh -NoProfile -File .\DisableDefenderW11.ps1 uninstall-safe  # clear the safe boot flag
+pwsh -NoProfile -File .\DisableDefenderW11.ps1 uitest          # preview the UI without applying
 ```
 
 ### The Safe Mode flow (service Start values)
@@ -72,7 +72,7 @@ pwsh -NoProfile -File .\DefenderManager.ps1 uitest          # preview the UI wit
 ## Restore
 
 ```powershell
-pwsh -NoProfile -File .\Restore-WindowsDefender.ps1
+pwsh -NoProfile -File .\Restore-Defender.ps1
 ```
 
 Removes all policy keys, re-enables the scheduled tasks, restores service Start values from the saved originals, and re-enables Security Center. (Service Start values restored while Defender services are dead may need one reboot to fully re-arm the engine.)
@@ -91,8 +91,8 @@ Removes all policy keys, re-enables the scheduled tasks, restores service Start 
 
 | File | Purpose |
 |---|---|
-| `DefenderManager.ps1` | The main tool (TUI, disable, restore, safe mode, status) |
-| `Restore-WindowsDefender.ps1` | Standalone full restore |
+| `DisableDefenderW11.ps1` | The main tool (TUI, disable, restore, safe mode, status) |
+| `Restore-Defender.ps1` | Standalone full restore |
 | `Apply-SafeModeDisable.bat` | Safe Mode applier (reg import → verify → clear safeboot → reboot) |
 | `disable-defender-safe.reg` | `Start=4` payload for the 9 services/drivers |
 | `service-originals.json` | Original Start values for exact restore |

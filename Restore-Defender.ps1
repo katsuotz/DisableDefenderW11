@@ -1,11 +1,11 @@
 # =============================================================================
-#  Restore-WindowsDefender.ps1
-#  Reverses Disable-WindowsDefender.ps1 using the saved state JSON.
+#  DisableDefenderW11.ps1 (Restore-Defender companion)
+#  Reverses the disable performed by DisableDefenderW11.ps1 using the saved state JSON.
 #  - Removes every policy key we created (restores prior value if it existed)
 #  - Re-enables the 4 Defender scheduled tasks
 #  - Restores service Start values
 #  - Reboots into Defender
-#  Run ELEVATED:  pwsh -NoProfile -ExecutionPolicy Bypass -File .\Restore-WindowsDefender.ps1
+#  Run ELEVATED:  pwsh -NoProfile -ExecutionPolicy Bypass -File .\Restore-Defender.ps1
 # =============================================================================
 $ErrorActionPreference = 'Stop'
 $LogDir  = Join-Path $env:LOCALAPPDATA 'DefenderDisable'

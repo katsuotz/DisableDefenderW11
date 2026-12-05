@@ -4,6 +4,7 @@ DevScratch/
 # Runtime state / logs
 *.log
 service-originals.json.bak
+disable-defender-safe.reg
 
 # OS junk
 Thumbs.db

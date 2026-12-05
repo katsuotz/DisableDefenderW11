@@ -1,0 +1,110 @@
+# DefenderManager
+
+**An interactive PowerShell CLI that permanently disables (and restores) Microsoft Defender on Windows 10/11 — including 24H2/26H2 where tamper protection and running services fight back.**
+
+Built on [Spectre.Console](https://spectreconsole.net) with a checkbox-driven TUI: pick what to disable, press Enter, done.
+
+```
+Defender Manager — select components to disable
+> [ ] Protection Policies
+    [X] Disable real-time protection
+    [X] Disable behavior monitoring
+    [X] Disable IOAV (downloads & email attachments) scanning
+    [X] Disable on-access protection
+    [X] Disable script scanning (PowerShell & scripts)
+    [X] Disable async scanning when files open
+    [X] Disable all scan policies (full, quick, custom...)
+    [X] Disable signature & security intelligence updates
+    [X] Disable cloud/MAPS reporting & sample submission
+  [ ] Tasks & Services
+    [X] Disable the 4 Defender scheduled tasks
+    [X] Silence Security Center (no banners, tray hidden)
+    [X] Apply live Set-MpPreference toggles
+    [ ] Disable Defender services (requires SAFE MODE)
+    [X] Kill running Defender engine processes
+```
+
+## Why it works on modern builds
+
+On Windows 11 24H2/26H2, Defender protects itself from the inside:
+
+| Defense | Countermeasure used here |
+|---|---|
+| Defender ignores registry tweaks while running | **Group Policy keys** under `HKLM\SOFTWARE\Policies\Microsoft\Windows Defender` (and Security Center) — Defender honors these itself, verified against `WindowsDefender.admx` |
+| Tamper Protection re-enables everything | Turned off first via `Set-MpPreference`, policies take over persistence |
+| Scheduled tasks re-enable the engine | All 4 Defender tasks disabled |
+| Service `Start` values are write-locked (even with ownership) | **Safe Mode pass** — running Defender services veto writes to their own keys; `bcdedit /set {current} safeboot minimal` + `disable-defender-safe.reg` sets `Start=4` for 9 services/drivers |
+| Security Center nags + tray icon | 10 silencing policies (hide banners, hide tray, lock Security app pages) |
+
+Everything is **reversible**: originals are saved to JSON and `Restore-WindowsDefender.ps1` puts it all back.
+
+## Requirements
+
+- Windows 10/11 (tested on 26H2, build 26300)
+- PowerShell 7.2+ (`pwsh`)
+- Admin elevation (the script self-elevates via UAC)
+- Internet on first run — `Spectre.Console 0.57.2` + `Spectre.Console.Ansi` are auto-downloaded from NuGet (no install needed)
+
+## Usage
+
+```powershell
+# Interactive checkbox UI (elevates itself)
+pwsh -NoProfile -File .\DefenderManager.ps1
+
+# Subcommands
+pwsh -NoProfile -File .\DefenderManager.ps1 status          # current state (no elevation needed)
+pwsh -NoProfile -File .\DefenderManager.ps1 disable         # force-disable, no UI
+pwsh -NoProfile -File .\DefenderManager.ps1 restore         # force-restore, no UI
+pwsh -NoProfile -File .\DefenderManager.ps1 safe-mode       # arm safe boot + instructions
+pwsh -NoProfile -File .\DefenderManager.ps1 uninstall-safe  # clear the safe boot flag
+pwsh -NoProfile -File .\DefenderManager.ps1 uitest          # preview the UI without applying
+```
+
+### The Safe Mode flow (service Start values)
+
+1. In the interactive UI, also check **"Disable Defender services (requires SAFE MODE)"** (or run `safe-mode`).
+2. `safe-mode` stages `disable-defender-safe.reg` and arms `bcdedit /set {current} safeboot minimal`.
+3. Reboot → Windows boots into Safe Mode → run `safe-mode-apply` (or `Apply-SafeModeDisable.bat`): imports the reg payload, verifies `Start=4`, clears the safeboot flag, reboots.
+4. Back in normal mode, Defender services no longer start.
+
+> If you log in with a Microsoft account + PIN and Safe Mode complains, use *Safe Mode with Command Prompt* and run `Apply-SafeModeDisable.bat`, or edit offline from WinRE.
+
+## Restore
+
+```powershell
+pwsh -NoProfile -File .\Restore-WindowsDefender.ps1
+```
+
+Removes all policy keys, re-enables the scheduled tasks, restores service Start values from the saved originals, and re-enables Security Center. (Service Start values restored while Defender services are dead may need one reboot to fully re-arm the engine.)
+
+## What gets disabled
+
+**Policies** (37 keys, `...\Windows Defender\*`): real-time protection, behavior monitoring, IOAV, on-access, script scanning, async scan, all scan types, signature updates, cloud/MAPS + sample submission, and more.
+
+**Security Center** (10 keys): hide banners, hide tray icon, disable notifications, lock Windows Security app pages.
+
+**Scheduled tasks** (4): `Windows Defender Scheduled Scan`, `Verification`, `Drive Evaluation`, `Cleanup`.
+
+**Services/drivers** (Safe Mode only, `Start=4`): `WinDefend`, `WdNisSvc`, `WdNisDrv`, `WdFilter`, `WdBoot`, `SecurityHealthService`, `wscsvc`, `MDCoreSvc`, `Sense`.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `DefenderManager.ps1` | The main tool (TUI, disable, restore, safe mode, status) |
+| `Restore-WindowsDefender.ps1` | Standalone full restore |
+| `Apply-SafeModeDisable.bat` | Safe Mode applier (reg import → verify → clear safeboot → reboot) |
+| `disable-defender-safe.reg` | `Start=4` payload for the 9 services/drivers |
+| `service-originals.json` | Original Start values for exact restore |
+
+## Troubleshooting
+
+- **"An error occurred trying to start process … canceled by the user"** — you (or something) dismissed the UAC prompt. Just run it again.
+- **Policy values not sticking** — check `Get-MpComputerStatus` / `Get-MpPreference`; a re-enable vector may have run. `status` shows the policy count.
+- **Services still Start=2** — the Safe Mode pass hasn't run yet; that's expected (it's the only write path on 26H2).
+
+## License
+
+MIT
+
+> ⚠️ **This is a blunt instrument.** It disables your antivirus. Know what you're doing, keep a restore point, and test `restore` before you need it.

@@ -1,0 +1,10 @@
+# Development scratch (API probes, TUI experiments, screenshots, logs)
+DevScratch/
+
+# Runtime state / logs
+*.log
+service-originals.json.bak
+
+# OS junk
+Thumbs.db
+desktop.ini

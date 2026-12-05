@@ -1,0 +1,11 @@
+{
+  "WinDefend": 2,
+  "WdNisSvc": 3,
+  "WdNisDrv": 3,
+  "WdFilter": 0,
+  "WdBoot": 0,
+  "SecurityHealthService": 3,
+  "wscsvc": 2,
+  "MDCoreSvc": 2,
+  "Sense": 3
+}

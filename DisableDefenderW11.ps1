@@ -489,26 +489,49 @@ function Invoke-ClearSafeMode {
 }
 
 function Invoke-SafeModeApply {
-    # Called from (or during) Safe Mode: import the service payload, sweep
+    # Called from (or during) Safe Mode: disable the Defender services, sweep
     # everything else we can apply (idempotent), clear the safeboot flag,
     # then reboot back to normal mode. No second Safe Mode cycle needed.
+    #
+    # Service writes go through the Service Control Manager (sc config), NOT
+    # a .reg import: on recent builds WinDefend is listed in the SafeBoot
+    # service set, so it (and friends) keep RUNNING inside Safe Mode and lock
+    # their own registry keys - reg.exe import gets "keys are open by the
+    # system" and only writes the keys of services that happened not to run.
+    # The SCM holds its own handle with write access, so sc config succeeds
+    # where reg import is denied. The .reg payload stays as a fallback.
     Write-Log '=== Safe Mode apply ==='
 
-    # ---- Resolve the payload (.reg) ------------------------------------
-    $payload = $null
-    foreach ($candidate in @($script:SafeReg, (Join-Path $PSScriptRoot 'disable-defender-safe.reg'))) {
-        if (Test-Path $candidate) { $payload = $candidate; break }
+    # ---- Disable services via SCM ---------------------------------------
+    Write-Host '  Disabling services via SCM (sc config)...' -ForegroundColor Yellow
+    $failed = @()
+    foreach ($svc in $script:Services) {
+        $out = (& sc.exe config $svc.Name 'start=' 'disabled' 2>&1) -join ' '
+        Write-Log "  sc config $($svc.Name): $out"
+        $v = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$($svc.Name)" -ErrorAction SilentlyContinue).Start
+        $ok = $v -eq 4
+        if (-not $ok) { $failed += $svc.Name }
+        $color = if ($ok) { 'Green' } else { 'Red' }
+        Write-Host "    $($svc.Name): Start=$v" -ForegroundColor $color
     }
-    if (-not $payload) {
-        Write-Host '  Payload .reg not found - regenerating...' -ForegroundColor Yellow
-        Write-SafeReg
-        $payload = $script:SafeReg
-    }
-    Write-Log "Payload: $payload"
 
-    Write-Host "  Importing $payload ..." -ForegroundColor Yellow
-    $out = & reg.exe import $payload 2>&1
-    Write-Log "reg import: $($out -join ' ')"
+    # ---- Fallback for stragglers: stop them, then import the .reg --------
+    if ($failed.Count -gt 0) {
+        Write-Host "  [!] SCM rejected: $($failed -join ', ') - falling back to .reg payload" -ForegroundColor Yellow
+        $payload = $null
+        foreach ($candidate in @($script:SafeReg, (Join-Path $PSScriptRoot 'disable-defender-safe.reg'))) {
+            if (Test-Path $candidate) { $payload = $candidate; break }
+        }
+        if (-not $payload) { Write-SafeReg; $payload = $script:SafeReg }
+        Write-Log "Fallback payload: $payload"
+        foreach ($name in $failed) {
+            $out = (& sc.exe stop $name 2>&1) -join ' '
+            Write-Log "  sc stop ${name}: $out"
+        }
+        Start-Sleep -Seconds 3
+        $out = & reg.exe import $payload 2>&1
+        Write-Log "reg import: $($out -join ' ')"
+    }
 
     # ---- Verify Start values -------------------------------------------
     Write-Host '  Verifying Start values...' -ForegroundColor Yellow
@@ -533,8 +556,9 @@ function Invoke-SafeModeApply {
     try { Invoke-DisableSetMpPreference } catch { Write-Log "  mpref sweep: $($_.Exception.Message)" 'WARN' }
 
     # ---- Clear the safeboot flag (never leave it armed) -----------------
+    # Routed through cmd.exe so {current} survives quoting intact.
     Write-Host '  Clearing safeboot flag...' -ForegroundColor Green
-    $bc = (& bcdedit /deletevalue '{current}' safeboot 2>&1) -join ' '
+    $bc = (& cmd.exe /c 'bcdedit /deletevalue {current} safeboot' 2>&1) -join ' '
     Write-Log "bcdedit clear: $bc"
 
     Write-Host ''

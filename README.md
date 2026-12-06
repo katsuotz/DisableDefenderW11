@@ -102,6 +102,7 @@ Removes all policy keys, re-enables the scheduled tasks, restores service Start 
 - **"An error occurred trying to start process … canceled by the user"** — you (or something) dismissed the UAC prompt. Just run it again.
 - **Policy values not sticking** — check `Get-MpComputerStatus` / `Get-MpPreference`; a re-enable vector may have run. `status` shows the policy count.
 - **Services still Start=2** — the Safe Mode pass hasn't run yet; that's expected (it's the only write path on 26H2).
+- **Chrome logged out after the Safe Mode reboot** — not the script (it never touches Chrome data, DPAPI, or Credential Manager). Safe Mode Minimal doesn't start the full service stack, which invalidates Chrome's App-Bound/DPAPI session tokens. Sign back in once after returning to normal mode.
 
 ## License
 

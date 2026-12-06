@@ -489,12 +489,28 @@ function Invoke-ClearSafeMode {
 }
 
 function Invoke-SafeModeApply {
-    # Called from inside Safe Mode: import the .reg, verify, clear safeboot, reboot
+    # Called from (or during) Safe Mode: import the service payload, sweep
+    # everything else we can apply (idempotent), clear the safeboot flag,
+    # then reboot back to normal mode. No second Safe Mode cycle needed.
     Write-Log '=== Safe Mode apply ==='
-    Write-Host '  Importing service disable payload...' -ForegroundColor Yellow
-    $out = & reg.exe import $script:SafeReg 2>&1
+
+    # ---- Resolve the payload (.reg) ------------------------------------
+    $payload = $null
+    foreach ($candidate in @($script:SafeReg, (Join-Path $PSScriptRoot 'disable-defender-safe.reg'))) {
+        if (Test-Path $candidate) { $payload = $candidate; break }
+    }
+    if (-not $payload) {
+        Write-Host '  Payload .reg not found - regenerating...' -ForegroundColor Yellow
+        Write-SafeReg
+        $payload = $script:SafeReg
+    }
+    Write-Log "Payload: $payload"
+
+    Write-Host "  Importing $payload ..." -ForegroundColor Yellow
+    $out = & reg.exe import $payload 2>&1
     Write-Log "reg import: $($out -join ' ')"
 
+    # ---- Verify Start values -------------------------------------------
     Write-Host '  Verifying Start values...' -ForegroundColor Yellow
     $allOk = $true
     foreach ($svc in $script:Services) {
@@ -507,18 +523,32 @@ function Invoke-SafeModeApply {
         Write-Log "  $($svc.Name).Start = $start"
     }
 
+    # ---- Best-effort sweep of everything else (idempotent) -------------
+    # Task Scheduler / MpPreference cmdlets may not work fully in Safe
+    # Mode - failures are logged and non-fatal. Re-apply after reboot if
+    # anything warns.
+    try { Invoke-DisablePolicies }        catch { Write-Log "  policies sweep: $($_.Exception.Message)" 'WARN' }
+    try { Invoke-DisableTasks }           catch { Write-Log "  tasks sweep: $($_.Exception.Message)" 'WARN' }
+    try { Invoke-DisableEngine }          catch { Write-Log "  engine sweep: $($_.Exception.Message)" 'WARN' }
+    try { Invoke-DisableSetMpPreference } catch { Write-Log "  mpref sweep: $($_.Exception.Message)" 'WARN' }
+
+    # ---- Clear the safeboot flag (never leave it armed) -----------------
+    Write-Host '  Clearing safeboot flag...' -ForegroundColor Green
+    $bc = (& bcdedit /deletevalue '{current}' safeboot 2>&1) -join ' '
+    Write-Log "bcdedit clear: $bc"
+
+    Write-Host ''
     if ($allOk) {
-        Write-Host '  All services disabled. Clearing safeboot...' -ForegroundColor Green
-        & bcdedit /deletevalue '{current}' safeboot 2>&1 | Out-Null
-        Write-Log 'Safeboot cleared.'
-        Write-Host '  Rebooting in 10 seconds...' -ForegroundColor Yellow
-        shutdown /r /t 10
+        Write-Host '  ALL DONE - all Defender services disabled (Start=4).' -ForegroundColor Green
     } else {
-        Write-Host '  [!] Some values may not have applied. Check log.' -ForegroundColor Red
-        Write-Host '  Clearing safeboot anyway. Rebooting in 10 seconds...' -ForegroundColor Yellow
-        & bcdedit /deletevalue '{current}' safeboot 2>&1 | Out-Null
-        shutdown /r /t 10
+        Write-Host '  [!] Some Start values did not apply. Check the log.' -ForegroundColor Red
     }
+
+    # ---- Reboot back to normal (30s abort window) -----------------------
+    Write-Host '  Rebooting to normal mode in 30s  (shutdown /a to abort)' -ForegroundColor Yellow
+    & shutdown.exe /r /t 30
+    Write-Log 'Reboot initiated.'
+    return $allOk
 }
 
 # ============================================================
@@ -748,7 +778,9 @@ function Invoke-DisableDefenderW11 {
             return
         }
         'safe-mode-apply' {
-            # Called from Safe Mode (already elevated)
+            # Called from (or during) Safe Mode. Self-elevates - the token may
+            # still be filtered depending on how the script was launched.
+            Request-Elevation -ForwardCommand 'safe-mode-apply'
             Invoke-SafeModeApply
             return
         }

@@ -63,7 +63,7 @@ foreach ($tn in $taskNames) {
 
 # --- 4. Restore service Start values (from exact recorded originals) ---------
 # Numeric Start: 0=Boot 1=System 2=Automatic 3=Manual 4=Disabled
-$origFile = 'C:\Users\katsuotz\DefenderDisable\service-originals.json'
+$origFile = Join-Path $PSScriptRoot 'service-originals.json'   # shipped next to the script
 $map = if (Test-Path $origFile) { Get-Content $origFile -Raw | ConvertFrom-Json }
        else { [pscustomobject]@{ WinDefend=2; WdNisSvc=3; WdNisDrv=3; WdFilter=0; WdBoot=0; SecurityHealthService=3; wscsvc=2; MDCoreSvc=2; Sense=3 } }
 foreach ($prop in $map.PSObject.Properties) {

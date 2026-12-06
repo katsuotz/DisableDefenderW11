@@ -476,7 +476,7 @@ function Invoke-ArmSafeMode {
     Write-Host ''
     Write-Host '  Safe Mode is now ARMED.' -ForegroundColor Yellow
     Write-Host '  1. Reboot -> boots into Safe Mode' -ForegroundColor Gray
-    Write-Host "  2. Run:  C:\Users\$env:USERNAME\DefenderDisable\DisableDefenderW11.ps1 safe-mode-apply" -ForegroundColor Gray
+    Write-Host "  2. Run:  C:\Users\$env:USERNAME\DisableDefenderW11\DisableDefenderW11.ps1 safe-mode-apply" -ForegroundColor Gray
     Write-Host '  3. Reboots back to normal' -ForegroundColor Gray
     Write-Host ''
 }

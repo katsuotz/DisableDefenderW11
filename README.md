@@ -2,7 +2,7 @@
 
 **An interactive PowerShell CLI that permanently disables (and restores) Microsoft Defender on Windows 11 (and Windows 10) — including 24H2/26H2 where tamper protection and running services fight back.**
 
-Built on [Spectre.Console](https://spectreconsole.net) with a checkbox-driven TUI: pick what to disable, press Enter, done.
+Built on [Spectre.Console](https://spectreconsole.net) with a checkbox-driven TUI: pick what to disable, press Enter, done. Runs on both Windows PowerShell 5.1 (in-box) and PowerShell 7+.
 
 ```
 Defender Manager — select components to disable
@@ -31,6 +31,7 @@ On Windows 11 24H2/26H2, Defender protects itself from the inside:
 | Defense | Countermeasure used here |
 |---|---|
 | Defender ignores registry tweaks while running | **Group Policy keys** under `HKLM\SOFTWARE\Policies\Microsoft\Windows Defender` (and Security Center) — Defender honors these itself, verified against `WindowsDefender.admx` |
+| Defender deletes the deprecated `DisableAntiSpyware` policy | Expected on recent builds — the service reaps the value itself within seconds. The disable rides on the Real-Time Protection subkeys + `Set-MpPreference` instead |
 | Tamper Protection re-enables everything | Turned off first via `Set-MpPreference`, policies take over persistence |
 | Scheduled tasks re-enable the engine | All 4 Defender tasks disabled |
 | Service `Start` values are write-locked (even with ownership) | **Safe Mode pass** — running Defender services veto writes to their own keys; `bcdedit /set {current} safeboot minimal` + `disable-defender-safe.reg` sets `Start=4` for 9 services/drivers |
@@ -81,13 +82,13 @@ Removes all policy keys, re-enables the scheduled tasks, restores service Start 
 
 ## What gets disabled
 
-**Policies** (37 keys, `...\Windows Defender\*`): real-time protection, behavior monitoring, IOAV, on-access, script scanning, async scan, all scan types, signature updates, cloud/MAPS + sample submission, and more.
+**Policies** (34 values, `...\Windows Defender\*`): real-time protection, behavior monitoring, IOAV, on-access, script scanning, async scan, all scan types, signature updates, cloud/MAPS + sample submission, and more.
 
-**Security Center** (10 keys): hide banners, hide tray icon, disable notifications, lock Windows Security app pages.
+**Security Center** (10 values): hide banners, hide tray icon, disable notifications, lock Windows Security app pages.
 
-**Scheduled tasks** (4): `Windows Defender Scheduled Scan`, `Verification`, `Drive Evaluation`, `Cleanup`.
+**Scheduled tasks** (4): `Windows Defender Scheduled Scan`, `Verification`, `Cache Maintenance`, `Cleanup`.
 
-**Services/drivers** (Safe Mode only, `Start=4`): `WinDefend`, `WdNisSvc`, `WdNisDrv`, `WdFilter`, `WdBoot`, `SecurityHealthService`, `wscsvc`, `MDCoreSvc`, `Sense`.
+**Services/drivers** (`Start=4` via the Safe Mode pass — the only reliable write path on 24H2/26H2; `Sense` is not write-protected and may flip even in normal mode): `WinDefend`, `WdNisSvc`, `WdNisDrv`, `WdFilter`, `WdBoot`, `SecurityHealthService`, `wscsvc`, `MDCoreSvc`, `Sense`.
 
 ## Files
 
@@ -103,6 +104,8 @@ Removes all policy keys, re-enables the scheduled tasks, restores service Start 
 
 - **"An error occurred trying to start process … canceled by the user"** — you (or something) dismissed the UAC prompt. Just run it again.
 - **Policy values not sticking** — check `Get-MpComputerStatus` / `Get-MpPreference`; a re-enable vector may have run. `status` shows the policy count.
+- **`DisableAntiSpyware` vanishes right after `disable`** — on recent builds the Defender service deletes this deprecated policy value itself. Expected and harmless: modern Defender ignores it anyway; real-time protection is enforced by the Real-Time Protection subkeys + `Set-MpPreference`.
+- **`status` shows "34 / 44" even with everything applied** — the policy counter only scans the 34 Defender policy keys, while the denominator includes the 10 Security Center keys. Both sets are applied; the counter just under-reports.
 - **Services still Start=2** — the Safe Mode pass hasn't run yet; that's expected (it's the only write path on 26H2).
 - **Chrome logged out after the Safe Mode reboot** — not the script (it never touches Chrome data, DPAPI, or Credential Manager). Safe Mode Minimal doesn't start the full service stack, which invalidates Chrome's App-Bound/DPAPI session tokens. Sign back in once after returning to normal mode.
 

@@ -1,5 +1,4 @@
-#Requires -Version 7.2
-#Requires -PSEdition Core
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     DisableDefenderW11 - Interactive CLI tool to disable/restore Windows Defender.
@@ -16,8 +15,10 @@
       .\DisableDefenderW11.ps1 safe-mode        Arm safe boot + instructions
       .\DisableDefenderW11.ps1 uninstall-safe   Clear safe boot flag
 
-    REQUIRES: PowerShell 7.2+, Windows 10/11, admin elevation.
+    REQUIRES: PowerShell 5.1 (Windows PowerShell) or 7.2+, Windows 10/11, admin elevation.
     DEPENDENCY: Spectre.Console 0.57.2 + Spectre.Console.Ansi (auto-downloaded from NuGet).
+                On Windows PowerShell 5.1 the netstandard2.0 builds are used, which also
+                pulls a small dependency closure (System.Memory & friends).
 .NOTES
     Author: katsuotz
     License: MIT
@@ -33,9 +34,29 @@ $ErrorActionPreference = 'Stop'
 #   - Spectre.Console       (main)
 #   - Spectre.Console.Ansi  (dependency - contains the rendering backend)
 # Both DLLs must be present and loaded (Ansi first) for the types to resolve.
+#
+# Target framework:
+#   PowerShell 7+ (.NET Core)        -> net8.0 assemblies
+#   Windows PowerShell 5.1 (.NET FW) -> netstandard2.0 assemblies, which in
+#   turn need a small dependency closure (Span<T>, TimeProvider, ...) that
+#   .NET Framework does not ship in-box. The closure is listed below and
+#   loaded before Spectre itself.
 $script:SpectreVersion = '0.57.2'
-$script:SpectreLibDir  = Join-Path $env:USERPROFILE ".nuget\packages\spectre.console\$($script:SpectreVersion)\lib\net8.0"
-$script:SpectreAnsiLibDir = Join-Path $env:USERPROFILE ".nuget\packages\spectre.console.ansi\$($script:SpectreVersion)\lib\net8.0"
+if ($PSEdition -eq 'Core') {
+    $script:SpectreTfm = 'net8.0'
+    $script:SpectreDesktopDeps = @()
+} else {
+    $script:SpectreTfm = 'netstandard2.0'
+    $script:SpectreDesktopDeps = @(
+        @{ Id = 'System.Runtime.CompilerServices.Unsafe'; Version = '6.1.2' }
+        @{ Id = 'System.Buffers';                        Version = '4.6.1' }
+        @{ Id = 'System.Numerics.Vectors';               Version = '4.6.1' }
+        @{ Id = 'System.Memory';                         Version = '4.6.3' }
+        @{ Id = 'System.Threading.Tasks.Extensions';     Version = '4.6.3' }
+        @{ Id = 'Microsoft.Bcl.AsyncInterfaces';         Version = '10.0.8' }
+        @{ Id = 'Microsoft.Bcl.TimeProvider';            Version = '10.0.8' }
+    )
+}
 $script:SpectreLoaded = $false
 
 function Install-SpectrePackage {
@@ -45,22 +66,33 @@ function Install-SpectrePackage {
     )
 
     $cacheDir = Join-Path $env:USERPROFILE ".nuget\packages\$Id\$Version"
-    $dll = Join-Path $cacheDir 'lib\net8.0'
+    $dll = Join-Path $cacheDir "lib\$($script:SpectreTfm)"
     if (Test-Path $dll) { return $dll }   # already cached
 
     Write-Host "Downloading $Id $Version ..." -ForegroundColor Yellow
     $dlDir = Join-Path $env:TEMP "spectre-install-$Id"
     New-Item -ItemType Directory -Force -Path $dlDir | Out-Null
 
+    # NuGet.org requires TLS 1.2; Windows PowerShell 5.1 may default lower.
+    try {
+        [Net.ServicePointManager]::SecurityProtocol =
+            [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    } catch { }
+
     $nupkgUrl = "https://api.nuget.org/v3-flatcontainer/$($Id.ToLower())/$Version/$($Id.ToLower()).$Version.nupkg"
     $nupkgPath = Join-Path $dlDir "$Id.nupkg"
     Invoke-WebRequest -Uri $nupkgUrl -OutFile $nupkgPath -UseBasicParsing
 
+    # Windows PowerShell 5.1's Expand-Archive only accepts .zip files -
+    # stage a copy with the right extension (harmless on 7+).
+    $zipPath = Join-Path $dlDir "$Id.zip"
+    Copy-Item $nupkgPath $zipPath -Force
+
     $extractDir = Join-Path $dlDir 'extract'
-    Expand-Archive -Path $nupkgPath -DestinationPath $extractDir -Force
+    Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
 
     $found = Get-ChildItem -Path $extractDir -Recurse -Filter "$Id.dll" |
-        Where-Object { $_.FullName -match 'net8.0' } | Select-Object -First 1
+        Where-Object { $_.FullName -like "*$($script:SpectreTfm)*" } | Select-Object -First 1
     if (-not $found) {
         $found = Get-ChildItem -Path $extractDir -Recurse -Filter "$Id.dll" | Select-Object -First 1
     }
@@ -73,6 +105,25 @@ function Install-SpectrePackage {
 
 function Import-SpectreConsole {
     if ($script:SpectreLoaded) { return }
+
+    if ($PSEdition -ne 'Core') {
+        # Windows PowerShell 5.1: the netstandard2.0 assemblies need the
+        # .NET Framework netstandard facade (4.7.1+) plus the dependency
+        # closure listed in $script:SpectreDesktopDeps (load order matters).
+        $netStandard = $false
+        foreach ($fw in @('Framework64', 'Framework')) {
+            if (Test-Path (Join-Path $env:WINDIR "Microsoft.NET\$fw\v4.0.30319\netstandard.dll")) {
+                $netStandard = $true; break
+            }
+        }
+        if (-not $netStandard) {
+            throw 'Spectre.Console needs .NET Framework 4.7.1+ (netstandard facade). Install .NET Framework 4.8 via Windows Update.'
+        }
+        foreach ($dep in $script:SpectreDesktopDeps) {
+            $depDir = Install-SpectrePackage -Id $dep.Id -Version $dep.Version
+            Add-Type -Path (Join-Path $depDir "$($dep.Id).dll")
+        }
+    }
 
     $ansiDir = Install-SpectrePackage -Id 'Spectre.Console.Ansi' -Version $script:SpectreVersion
     $mainDir = Install-SpectrePackage -Id 'Spectre.Console'      -Version $script:SpectreVersion
@@ -208,11 +259,17 @@ function Request-Elevation {
     )
     if ($ForwardCommand) { $cmdArgs += $ForwardCommand }
 
-    $pwshExe = (Get-Command pwsh -ErrorAction SilentlyContinue).Source
-    if (-not $pwshExe) { $pwshExe = 'pwsh' }
+    # Relaunch with the SAME engine running this script (pwsh or powershell.exe)
+    # so the elevated child uses the same PowerShell edition - and therefore
+    # the same Spectre.Console assemblies - as the parent.
+    $engineExe = $null
+    try { $engineExe = (Get-Process -Id $PID).Path } catch { $engineExe = $null }
+    if (-not $engineExe) {
+        if ($PSEdition -eq 'Core') { $engineExe = 'pwsh' } else { $engineExe = 'powershell.exe' }
+    }
 
-    Write-Log "Starting: $pwshExe $($cmdArgs -join ' ')"
-    $child = Start-Process $pwshExe -Verb RunAs -ArgumentList $cmdArgs -Wait -PassThru
+    Write-Log "Starting: $engineExe $($cmdArgs -join ' ')"
+    $child = Start-Process $engineExe -Verb RunAs -ArgumentList $cmdArgs -Wait -PassThru
     Write-Log "Child exited with code: $($child.ExitCode)"
     exit 0
 }
@@ -270,7 +327,8 @@ function Get-DefenderStatus {
     foreach ($k in $script:PolicyKeys) {
         if (Test-Path $k.Path) {
             $item = Get-ItemProperty $k.Path -ErrorAction SilentlyContinue
-            if ($item.PSObject.Properties.Name -contains $k.Name) { $polCount++ }
+            # NB: an empty registry key makes Get-ItemProperty return $null - guard it.
+            if ($item -and ($item.PSObject.Properties.Name -contains $k.Name)) { $polCount++ }
         }
     }
     $result.PolicyCount = $polCount
@@ -287,13 +345,20 @@ function Get-DefenderStatus {
 
 function Save-State {
     param([hashtable]$State)
-    $State | ConvertTo-Json -Depth 5 | Set-Content $script:StateJson -Encoding UTF8
+    # [IO.File]::WriteAllText writes UTF-8 WITHOUT a BOM on every PowerShell
+    # edition (Set-Content -Encoding UTF8 adds one on 5.1, which then trips
+    # up ConvertFrom-Json on read).
+    [IO.File]::WriteAllText($script:StateJson, ($State | ConvertTo-Json -Depth 5))
     Write-Log "State saved -> $($script:StateJson)"
 }
 
 function Get-State {
     if (Test-Path $script:StateJson) {
-        try { return Get-Content $script:StateJson -Raw | ConvertFrom-Json } catch { return $null }
+        try {
+            $raw = Get-Content $script:StateJson -Raw
+            if ($raw -and $raw[0] -eq [char]0xFEFF) { $raw = $raw.Substring(1) }   # strip stray BOM
+            return $raw | ConvertFrom-Json
+        } catch { return $null }
     }
     return $null
 }
@@ -307,7 +372,7 @@ function Write-PolicyKeys {
         if ($Remove) {
             if (Test-Path $k.Path) {
                 $item = Get-ItemProperty $k.Path -ErrorAction SilentlyContinue
-                if ($item.PSObject.Properties.Name -contains $k.Name) {
+                if ($item -and ($item.PSObject.Properties.Name -contains $k.Name)) {
                     Remove-ItemProperty -Path $k.Path -Name $k.Name -Force -ErrorAction SilentlyContinue
                     Write-Log "Policy removed: $($k.Path)\$($k.Name)"
                 }
@@ -508,7 +573,8 @@ function Invoke-SafeModeApply {
     foreach ($svc in $script:Services) {
         $out = (& sc.exe config $svc.Name 'start=' 'disabled' 2>&1) -join ' '
         Write-Log "  sc config $($svc.Name): $out"
-        $v = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$($svc.Name)" -ErrorAction SilentlyContinue).Start
+        $regItem = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$($svc.Name)" -ErrorAction SilentlyContinue
+        $v = if ($regItem) { $regItem.Start } else { '?' }
         $ok = $v -eq 4
         if (-not $ok) { $failed += $svc.Name }
         $color = if ($ok) { 'Green' } else { 'Red' }

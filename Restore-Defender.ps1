@@ -5,7 +5,9 @@
 #  - Re-enables the 4 Defender scheduled tasks
 #  - Restores service Start values
 #  - Reboots into Defender
-#  Run ELEVATED:  pwsh -NoProfile -ExecutionPolicy Bypass -File .\Restore-Defender.ps1
+#  Run ELEVATED (either engine works):
+#    powershell -NoProfile -ExecutionPolicy Bypass -File .\Restore-Defender.ps1
+#    pwsh       -NoProfile -ExecutionPolicy Bypass -File .\Restore-Defender.ps1
 # =============================================================================
 $ErrorActionPreference = 'Stop'
 $LogDir  = Join-Path $env:LOCALAPPDATA 'DefenderDisable'
@@ -16,8 +18,14 @@ function Log($m){ $l='[{0}] {1}' -f (Get-Date -Format 'HH:mm:ss'),$m; Write-Host
 $princ=[Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if(-not $princ.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){
     Log 'Not elevated - relaunching...'
-    Start-Process pwsh -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$PSCommandPath`"") -Wait
-    exit $LASTEXITCODE
+    # Relaunch with the SAME engine running this script (pwsh or powershell.exe).
+    $engineExe = $null
+    try { $engineExe = (Get-Process -Id $PID).Path } catch { $engineExe = $null }
+    if (-not $engineExe) {
+        if ($PSEdition -eq 'Core') { $engineExe = 'pwsh' } else { $engineExe = 'powershell.exe' }
+    }
+    $child = Start-Process $engineExe -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$PSCommandPath`"") -Wait -PassThru
+    exit $child.ExitCode
 }
 Log '=== Restoring Windows Defender ==='
 if(-not (Test-Path $JsonPath)){ Log 'No state JSON found - removing policy keys only.' }

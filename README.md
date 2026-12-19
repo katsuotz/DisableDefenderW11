@@ -41,17 +41,18 @@ Everything is **reversible**: originals are saved to JSON and `Restore-Defender.
 ## Requirements
 
 - Windows 10/11 (tested on 26H2, build 26300)
-- PowerShell 7.2+ (`pwsh`)
-- Admin elevation (the script self-elevates via UAC)
-- Internet on first run — `Spectre.Console 0.57.2` + `Spectre.Console.Ansi` are auto-downloaded from NuGet (no install needed)
+- PowerShell 5.1 (Windows PowerShell, in-box) **or** PowerShell 7.2+ (`pwsh`)
+- Admin elevation (the script self-elevates via UAC, using whichever engine you launched it with)
+- Internet on first run — `Spectre.Console 0.57.2` + `Spectre.Console.Ansi` are auto-downloaded from NuGet (no install needed). On Windows PowerShell 5.1 the netstandard2.0 builds are used, which also fetches a small dependency closure (System.Memory & friends) — same auto-download, no install.
 
 ## Usage
 
 ```powershell
 # Interactive checkbox UI (elevates itself)
 pwsh -NoProfile -File .\DisableDefenderW11.ps1
+powershell -NoProfile -File .\DisableDefenderW11.ps1   # works the same on Windows PowerShell 5.1
 
-# Subcommands
+# Subcommands (identical with pwsh or powershell)
 pwsh -NoProfile -File .\DisableDefenderW11.ps1 status          # current state (no elevation needed)
 pwsh -NoProfile -File .\DisableDefenderW11.ps1 disable         # force-disable, no UI
 pwsh -NoProfile -File .\DisableDefenderW11.ps1 restore         # force-restore, no UI
@@ -73,6 +74,7 @@ pwsh -NoProfile -File .\DisableDefenderW11.ps1 uitest          # preview the UI 
 
 ```powershell
 pwsh -NoProfile -File .\Restore-Defender.ps1
+# or: powershell -NoProfile -File .\Restore-Defender.ps1
 ```
 
 Removes all policy keys, re-enables the scheduled tasks, restores service Start values from the saved originals, and re-enables Security Center. (Service Start values restored while Defender services are dead may need one reboot to fully re-arm the engine.)

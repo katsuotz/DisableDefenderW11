@@ -541,7 +541,7 @@ function Invoke-ArmSafeMode {
     Write-Host ''
     Write-Host '  Safe Mode is now ARMED.' -ForegroundColor Yellow
     Write-Host '  1. Reboot -> boots into Safe Mode' -ForegroundColor Gray
-    Write-Host "  2. Run:  C:\Users\$env:USERNAME\DisableDefenderW11\DisableDefenderW11.ps1 safe-mode-apply" -ForegroundColor Gray
+    Write-Host "  2. Run:  $env:LOCALAPPDATA\DisableDefenderW11\DisableDefenderW11.ps1 safe-mode-apply" -ForegroundColor Gray
     Write-Host '  3. Reboots back to normal' -ForegroundColor Gray
     Write-Host ''
 }
@@ -945,9 +945,9 @@ function Invoke-DisableDefenderW11 {
                 Write-Host '  Service Start values are protected by the' -ForegroundColor Gray
                 Write-Host '  running Defender services. To disable them:' -ForegroundColor Gray
                 Write-Host ''
-                Write-Host '    1. Run:  .\DisableDefenderW11.ps1 safe-mode' -ForegroundColor White
+                Write-Host "    1. Run:  $env:LOCALAPPDATA\DisableDefenderW11\DisableDefenderW11.ps1 safe-mode" -ForegroundColor White
                 Write-Host '    2. Reboot into Safe Mode' -ForegroundColor White
-                Write-Host '    3. Run:  .\DisableDefenderW11.ps1 safe-mode-apply' -ForegroundColor White
+                Write-Host "    3. Run:  $env:LOCALAPPDATA\DisableDefenderW11\DisableDefenderW11.ps1 safe-mode-apply" -ForegroundColor White
                 Write-Host ''
                 Write-Host '  Or run the .reg file manually in Safe Mode.' -ForegroundColor Gray
                 Write-Host ''

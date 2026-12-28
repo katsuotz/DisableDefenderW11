@@ -48,6 +48,22 @@ Everything is **reversible**: originals are saved to JSON and `Restore-Defender.
 
 ## Usage
 
+### Instant install (no clone, no zip)
+
+From Windows PowerShell 5.1 or pwsh, in an admin or normal terminal (the tool elevates itself):
+
+```powershell
+irm https://raw.githubusercontent.com/katsuotz/DisableDefenderW11/main/install.ps1 | iex
+```
+
+Downloads the tool into `%LOCALAPPDATA%\DisableDefenderW11` and launches it. Re-run the same command any time to update. Restore afterwards:
+
+```powershell
+& "$env:LOCALAPPDATA\DisableDefenderW11\Restore-Defender.ps1"
+```
+
+### From a clone
+
 ```powershell
 # Interactive checkbox UI (elevates itself)
 pwsh -NoProfile -File .\DisableDefenderW11.ps1
@@ -94,6 +110,7 @@ Removes all policy keys, re-enables the scheduled tasks, restores service Start 
 
 | File | Purpose |
 |---|---|
+| `install.ps1` | Bootstrap for `irm ... \| iex` — downloads the files below and launches the tool |
 | `DisableDefenderW11.ps1` | The main tool (TUI, disable, restore, safe mode, status) |
 | `Restore-Defender.ps1` | Standalone full restore |
 | `Apply-SafeModeDisable.bat` | Safe Mode applier (reg import → verify → clear safeboot → reboot) |
